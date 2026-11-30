@@ -1,0 +1,294 @@
+#1. zadatak
+
+import asyncio
+import time
+
+async def posalji_zahtjev(kamera_id, trajanje):
+    print(f"Šaljem zahtjev kameri {kamera_id}")
+    await asyncio.sleep(trajanje)
+    print(f"Primljen odgovor od kamere {kamera_id}")
+    return kamera_id
+
+async def main():
+    #sekvencijalno
+    pocetak = time.perf_counter()
+    r1 = await posalji_zahtjev(1, 3)
+    r2 = await posalji_zahtjev(2, 1)
+    r3 = await posalji_zahtjev(3, 2)
+    kraj = time.perf_counter()
+    print(f"Sekvencijalni rezultati: {[r1, r2, r3]}")
+    print(f"Sekvencijalno trajanje: {kraj - pocetak:.2f} s")
+
+    #konkurentno
+    pocetak = time.perf_counter()
+    rezultati = await asyncio.gather(
+        posalji_zahtjev(1, 3),
+        posalji_zahtjev(2, 1),
+        posalji_zahtjev(3, 2),
+    )
+    kraj = time.perf_counter()
+    print(f"Konkurentni rezultati: {rezultati}")
+    print(f"Konkurentno trajanje: {kraj - pocetak: .2f} s")
+
+asyncio.run(main())  #Predviđeno trajanje: Sekvencijalno: 3 + 1 + 2 = otprilike 6s, jer se trajanja zbrajaju.
+                     #Konkurentno: max(3, 1, 2) = otprilike 3 s, jer sva tri čekanja teku istovremeno pa ukupno traje koliko i najsporija kamera.
+                     #Objašnjenje razlike: redoslijed primitka ovisi o tome kada koja korutina završi, a to određuje njezino trajanje. gather() ne slaže rezultate po vremenu završetka. Za svaki argument pamti njegovu poziciju i rezultat sprema na to mjesto.
+
+#2. zdatak
+import asyncio
+import aiohttp 
+
+URL = "https://catfact.ninja/fact"
+
+async def dohvati_cinjenicu(klijent, broj_zahtjeva):
+    async with klijent.get(URL) as odgovor:
+        if odgovor.status != 200:
+            raise Exception(f"Zahtjev {broj_zahtjeva} nije uspio, status: {odgovor.status}")
+        podaci = await odgovor.json()
+
+    cinjenica = podaci["fact"]
+    duljina = podaci["length"]
+    return broj_zahtjeva, cinjenica, duljina
+
+async def main():
+    async with aiohttp.ClientSession() as klijent:
+        rezultati = await asyncio.gather(
+            *(dohvati_cinjenicu(klijent, i) for i in range(1, 6))
+        )
+
+    broj, tekst, duljina = max(rezultati, key=lambda r: r[2])
+    print(f"\nNajdulja činjenica (zahtjev {broj}, duljina {duljina}):")
+    print(tekst)
+
+asyncio.run(main())
+
+#3. zadatak
+import asyncio
+
+PONASANJE = {
+    1: (0.2, 48),
+    2: (2, 65),
+    3: (0.1, None),
+    4: (0.4, 52),
+}
+
+async def dohvati_brzinu(kamera_id):
+    kasnjenje, brzina = PONASANJE[kamera_id]
+    await asyncio.sleep(kasnjenje)
+    if brzina is None:
+        raise ConnectionError("Veza s kamerom prekinuta")
+    return brzina
+
+async def obradi_ocitanje(kamera_id):
+    try:
+        brzina = await asyncio.wait_for(dohvati_brzinu(kamera_id), timeout=1)
+        return kamera_id, brzina, None
+    except asyncio.TimeoutError:
+        return kamera_id, None, "isteklo vrijeme čekanja (> 1 s)"
+    except ConnectionError as e:
+        return kamera_id, None, f"greška veze ({e})"
+
+async def main():
+    rezultati = await asyncio.gather(
+        *(obradi_ocitanje(k) for k in PONASANJE)
+    )
+
+    for kamera_id, brzina, razlog in rezultati:
+        if razlog is None:
+            print(f"Kamera {kamera_id}: {brzina} km/h")
+        else:
+            print(f"Kamera {kamera_id}: neuspjeh ' {razlog}")
+
+    uspjesne = [brzina for _, brzina, razlog in rezultati if razlog is None]
+
+    if uspjesne:
+        prosjek = sum(uspjesne) / len(uspjesne)
+        print(f"Prosječna brzina: {prosjek: .1f} km/h")
+    else:
+        print("Nema uspješnih očitanja - prosjek se ne može izračunati.")
+
+asyncio.run(main())
+
+
+#4. zadatak
+import asyncio
+import time
+
+aktivni = 0
+max_aktivni = 0
+
+async def obradi_zahtjev(broj_zahtjeva, semafor):
+    global aktivni, max_aktivni
+
+    async with semafor:
+        aktivni += 1
+        max_aktivni = max(max_aktivni, aktivni)
+        print(f"Zahtjev {broj_zahtjeva} započet (aktivnih: {aktivni})")
+
+        await asyncio.sleep(1)
+
+        aktivni -= 1
+        print(f"Zahtjev {broj_zahtjeva} završen")
+
+    return broj_zahtjeva
+
+async def main():
+    global aktivni, max_aktivni
+
+    for ogranicenje in (3, 4):
+        aktivni = 0
+        max_aktivni = 0
+        semafor = asyncio.Semaphore(ogranicenje)
+
+        print(f"\n=== Ograničenje: {ogranicenje} ===")
+        pocetak = time.perf_counter()
+        await asyncio.gather(
+            *(obradi_zahtjev(i, semafor) for i in range(1, 9))
+        )
+        trajanje = time.perf_counter() - pocetak
+
+        print(f"Najveći broj aktivnih zahtjeva: {max_aktivni}")
+        print(f"Ukupno trajanje: {trajanje:.2f} s")
+
+asyncio.run(main()) #Zahtjevi se obrađuju u valovima, a u svakom valu radi najviše onoliko zahtjeva koliko dopušta ograničenje, a svaki val traje koliko i jedna obrada.
+
+#5. zadatak
+import asyncio
+import time
+
+TRAJANJA = {1: 0.8, 2: 0.6, 3: 0.1}
+TIMEOUT = 0.3
+MAX_POKUSAJA = 3
+
+async def dohvati_brzinu(pokusaj):
+    await asyncio.sleep(TRAJANJA[pokusaj])
+    return 54
+
+async def dohvati_s_ponvaljanjem():
+    odgoda = 0.5
+
+    for pokusaj in range(1, MAX_POKUSAJA + 1):
+        try:
+            brzina = await asyncio.wait_for(dohvati_brzinu(pokusaj), timeout=TIMEOUT)
+            print(f"Pokušaj {pokusaj}: uspjeh - {brzina} km/h")
+            return brzina
+        except asyncio.TimeoutError:
+            print(f"Pokušaj {pokusaj}: isteklo vrijeme (> {TIMEOUT} s)")
+
+            if pokusaj < MAX_POKUSAJA:
+                print(f" Čekam {odgoda} s prije sljedećeg pokušaja...")
+                await asyncio.sleep(odgoda)
+                odgoda *= 2
+
+    print("Neuspjeh: iskorišteni su svi pokušaji.")
+    return None
+
+async def main():
+    print("=== Slučaj 1: treći pokušaj traje 0.1 s ===")
+    pocetak = time.perf_counter()
+    rezultat = await dohvati_s_ponvaljanjem()
+    print(f"Rezultat: {rezultat}, trajanje: {time.perf_counter() - pocetak: .2f} s\n")
+
+    TRAJANJA[3] = 0.8
+
+    print("=== Slučaj 2: treći pokušaj traje 0.8 s ===")
+    pocetak = time.perf_counter()
+    rezultat = await dohvati_s_ponvaljanjem()
+    print(f"Rezultat: {rezultat}, trajanje: {time.perf_counter() - pocetak: .2f} s")
+
+asyncio.run(main()) #uz n pokušaja čekanja ima n − 1 jer se čeka samo između pokušaja, a nikad poslije zadnjeg
+
+#6. zadatak
+
+import asyncio
+import aiohttp
+from collections import defaultdict
+
+URL = "https://catfact.ninja/fact"
+BROJ_ZAHTJEVA = 8
+MAX_AKTIVNIH = 3
+TIMEOUT = 2
+ODGODE = [0.5, 1]         
+MAX_POKUSAJA = 3
+SIMULACIJA = False         
+
+class HttpGreska(Exception):
+    def __init__(self, status):
+        super().__init__(f"HTTP {status}")
+        self.status = status
+
+async def dohvati_cinjenicu_stvarno(klijent, broj_zahtjeva):
+    async with klijent.get(URL) as odgovor:
+        if odgovor.status != 200:
+            raise HttpGreska(odgovor.status)
+        podaci = await odgovor.json()
+    return podaci["fact"]
+
+pozivi_sim = defaultdict(int)
+
+async def dohvati_cinjenicu_sim(klijent, broj_zahtjeva):
+    pozivi_sim[broj_zahtjeva] += 1
+    pokusaj = pozivi_sim[broj_zahtjeva]
+
+    if broj_zahtjeva == 2 and pokusaj == 1:
+        await asyncio.sleep(3)        
+    else:
+        await asyncio.sleep(0.2)
+
+    if broj_zahtjeva == 5:
+        raise HttpGreska(503)
+
+    return f"Simulirana činjenica za zahtjev {broj_zahtjeva}"
+
+async def dohvati_cinjenicu(klijent, broj_zahtjeva):
+    if SIMULACIJA:
+        return await dohvati_cinjenicu_sim(klijent, broj_zahtjeva)
+    return await dohvati_cinjenicu_stvarno(klijent, broj_zahtjeva)
+
+async def dohvati_s_ponavljanjem(klijent, broj_zahtjeva, semafor):
+    razlog = None
+
+    for pokusaj in range(1, MAX_POKUSAJA + 1):
+        async with semafor:                       # zauzmi mjesto
+            try:
+                cinjenica = await asyncio.wait_for(
+                    dohvati_cinjenicu(klijent, broj_zahtjeva), timeout=TIMEOUT
+                )
+                return broj_zahtjeva, pokusaj, cinjenica, None
+            except asyncio.TimeoutError:
+                razlog = "isteklo vrijeme"
+            except HttpGreska as e:
+                if e.status != 503:
+                    return broj_zahtjeva, pokusaj, None, str(e)   # bez ponavljanja
+                razlog = "HTTP 503 Service Unavailable"
+        # ← ovdje je mjesto na semaforu već oslobođeno
+
+        if pokusaj < MAX_POKUSAJA:
+            await asyncio.sleep(ODGODE[pokusaj - 1])
+
+    return broj_zahtjeva, MAX_POKUSAJA, None, razlog
+
+async def main():
+    semafor = asyncio.Semaphore(MAX_AKTIVNIH)
+
+    async with aiohttp.ClientSession() as klijent:
+        rezultati = await asyncio.gather(
+            *(dohvati_s_ponvaljanjem(klijent, i, semafor)
+              for i in range(1, BROJ_ZAHTJEVA + 1))
+        )
+
+    for broj, pokusaji, cinjenica, razlog in rezultati:
+        if razlog is None:
+            print(f"Zahtjev {broj} ({pokusaji}. pokušaj): {cinjenica}")
+        else:
+            print(f"Zahtjev {broj} ({pokusaji}. pokušaja): NEUSPJEH - {razlog}")
+
+    dohvaceno = sum(1 for _, _, c, _ in rezultati if c is not None)
+    neuspjesno = len(rezultati) - dohvaceno
+    ukupno_pokusaja = sum(p for _, p, _, _ in rezultati)
+
+    print(f"\nDohvaćeno činjenica: {dohvaceno}")
+    print(f"Neuspješnih zahtjeva: {neuspjesno}")
+    print(f"Ukupno pokušaja: {ukupno_pokusaja}")
+
+asyncio.run(main())
