@@ -164,7 +164,7 @@ async def dohvati_brzinu(pokusaj):
     await asyncio.sleep(TRAJANJA[pokusaj])
     return 54
 
-async def dohvati_s_ponvaljanjem():
+async def dohvati_s_ponavljanjem():
     odgoda = 0.5
 
     for pokusaj in range(1, MAX_POKUSAJA + 1):
@@ -186,14 +186,14 @@ async def dohvati_s_ponvaljanjem():
 async def main():
     print("=== Slučaj 1: treći pokušaj traje 0.1 s ===")
     pocetak = time.perf_counter()
-    rezultat = await dohvati_s_ponvaljanjem()
+    rezultat = await dohvati_s_ponavljanjem()
     print(f"Rezultat: {rezultat}, trajanje: {time.perf_counter() - pocetak: .2f} s\n")
 
     TRAJANJA[3] = 0.8
 
     print("=== Slučaj 2: treći pokušaj traje 0.8 s ===")
     pocetak = time.perf_counter()
-    rezultat = await dohvati_s_ponvaljanjem()
+    rezultat = await dohvati_s_ponavljanjem()
     print(f"Rezultat: {rezultat}, trajanje: {time.perf_counter() - pocetak: .2f} s")
 
 asyncio.run(main()) #uz n pokušaja čekanja ima n − 1 jer se čeka samo između pokušaja, a nikad poslije zadnjeg
@@ -259,9 +259,9 @@ async def dohvati_s_ponavljanjem(klijent, broj_zahtjeva, semafor):
                 razlog = "isteklo vrijeme"
             except HttpGreska as e:
                 if e.status != 503:
-                    return broj_zahtjeva, pokusaj, None, str(e)   # bez ponavljanja
+                    return broj_zahtjeva, pokusaj, None, str(e) 
                 razlog = "HTTP 503 Service Unavailable"
-        # ← ovdje je mjesto na semaforu već oslobođeno
+    
 
         if pokusaj < MAX_POKUSAJA:
             await asyncio.sleep(ODGODE[pokusaj - 1])
@@ -273,7 +273,7 @@ async def main():
 
     async with aiohttp.ClientSession() as klijent:
         rezultati = await asyncio.gather(
-            *(dohvati_s_ponvaljanjem(klijent, i, semafor)
+            *(dohvati_s_ponavljanjem(klijent, i, semafor)
               for i in range(1, BROJ_ZAHTJEVA + 1))
         )
 
@@ -281,7 +281,7 @@ async def main():
         if razlog is None:
             print(f"Zahtjev {broj} ({pokusaji}. pokušaj): {cinjenica}")
         else:
-            print(f"Zahtjev {broj} ({pokusaji}. pokušaja): NEUSPJEH - {razlog}")
+            print(f"Zahtjev {broj} ({pokusaji} pokušaja): NEUSPJEH - {razlog}")
 
     dohvaceno = sum(1 for _, _, c, _ in rezultati if c is not None)
     neuspjesno = len(rezultati) - dohvaceno
