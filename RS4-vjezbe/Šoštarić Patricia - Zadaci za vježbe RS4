@@ -97,7 +97,7 @@ async def main():
         if razlog is None:
             print(f"Kamera {kamera_id}: {brzina} km/h")
         else:
-            print(f"Kamera {kamera_id}: neuspjeh ' {razlog}")
+            print(f"Kamera {kamera_id}: neuspjeh - {razlog}")
 
     uspjesne = [brzina for _, brzina, razlog in rezultati if razlog is None]
 
